@@ -80,6 +80,8 @@ def execute_relay_tool(name, arguments_json):
     return relay.call(name, arguments_json)
 ```
 
+From a source checkout, run `python -m unittest discover -s tests` to check the adapter offline. Save identities as UTF-8. Catch `RelayError` for connection failures, HTTP errors and malformed JSON responses. A timeout can happen after the broker records a change. Check the task or message state before repeating a write. The adapter makes no automatic retries.
+
 The adapter does not contain provider API calls, keys, or a hardcoded model ID. It uses Python's standard library and validates that requests stay on a local relay URL. It refuses redirects so Bearer credentials cannot be forwarded elsewhere.
 
 To integrate incoming work, add an inbox check to the host's turn loop:

@@ -7,6 +7,7 @@ does not invoke a model, execute peer messages, or bypass harness approvals.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import urllib.error
 import urllib.parse
@@ -25,7 +26,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 class Relay:
     def __init__(self, identity_file: str, base_url: str = "http://127.0.0.1:7331"):
-        identity = json.loads(Path(identity_file).read_text())
+        identity = json.loads(Path(identity_file).read_text(encoding="utf-8-sig"))
         if identity.get("protocolVersion") != "1.0":
             raise ValueError("Unsupported Project Relay identity version")
         url = urllib.parse.urlsplit(base_url)
@@ -46,11 +47,19 @@ class Relay:
                 return json.load(response)
         except urllib.error.HTTPError as error:
             try:
-                details = json.load(error).get("error", {})
+                with error:
+                    details = json.load(error).get("error", {})
                 message = f"{details.get('code', error.code)}: {details.get('message', 'Relay request failed')}"
-            except (ValueError, AttributeError):
+            except (ValueError, AttributeError, OSError, http.client.HTTPException):
                 message = f"Relay HTTP error {error.code}"
             raise RelayError(message) from None
+        except (OSError, http.client.HTTPException):
+            raise RelayError(
+                "Relay connection failed. Check the broker and URL, then verify "
+                "whether the operation completed before retrying."
+            ) from None
+        except ValueError:
+            raise RelayError("Invalid JSON response from the local relay") from None
 
     def tool_definitions(self) -> list[dict]:
         return [{"type": "function", "function": {
@@ -75,4 +84,8 @@ if __name__ == "__main__":
     parser.add_argument("--tool", default="relay_status")
     parser.add_argument("--arguments", default="{}")
     args = parser.parse_args()
-    print(json.dumps(Relay(args.identity, args.url).call(args.tool, args.arguments), indent=2))
+    try:
+        result = Relay(args.identity, args.url).call(args.tool, args.arguments)
+    except RelayError as error:
+        parser.exit(1, f"{error}\n")
+    print(json.dumps(result, indent=2))
